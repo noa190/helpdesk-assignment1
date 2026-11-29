@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Environment files with real secrets (keep the .env.example files)
+.env
+.env.*
+!.env.example
+
+# Generated Prisma Client (recreated by `npm install` / `prisma generate`)
+server/src/generated/
+
+# Logs and OS / editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

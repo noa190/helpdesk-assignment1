@@ -1,0 +1,154 @@
+// Prisma schema. Docs: https://pris.ly/d/prisma-schema
+// The database URL lives in prisma.config.ts (read from DATABASE_URL in .env).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+/// ADMIN is seeded at deployment and manages agents. AGENT is created by an admin.
+enum Role {
+  ADMIN
+  AGENT
+}
+
+/// Displayed as "Open", "Resolved", "Closed".
+enum TicketStatus {
+  OPEN
+  RESOLVED
+  CLOSED
+}
+
+/// Displayed as "General Question", "Technical Question", "Refund Request".
+enum TicketCategory {
+  GENERAL_QUESTION
+  TECHNICAL_QUESTION
+  REFUND_REQUEST
+}
+
+/// INBOUND = email from the customer, OUTBOUND = reply sent by an agent.
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+// ---------------------------------------------------------------------------
+// Users and authentication
+// ---------------------------------------------------------------------------
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(AGENT)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions        Session[]
+  assignedTickets Ticket[]  @relation("TicketAssignee")
+  sentMessages    Message[] @relation("MessageAuthor")
+}
+
+/// Database-backed login session. `id` is a SHA-256 hash of the token stored in
+/// the session cookie, so a leaked database row cannot be used to log in.
+/// Sessions are deleted with their user, which logs a deleted agent out at once.
+model Session {
+  id        String   @id
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Tickets
+// ---------------------------------------------------------------------------
+
+/// A support request. Created from an inbound email; later emails in the same
+/// thread become Messages on this ticket instead of new tickets.
+model Ticket {
+  id            Int             @id @default(autoincrement())
+  subject       String
+  status        TicketStatus    @default(OPEN)
+  /// Null until the AI (or an agent) classifies the ticket.
+  category      TicketCategory?
+  customerEmail String
+  customerName  String?
+
+  /// AI-generated summary, cached so it is not regenerated on every view.
+  aiSummary          String?
+  aiSummaryUpdatedAt DateTime?
+
+  /// Unassigned when null. Set to null if the assigned agent is deleted.
+  assignedToId Int?
+  assignedTo   User? @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages Message[]
+
+  @@index([status])
+  @@index([category])
+  @@index([assignedToId])
+  @@index([customerEmail])
+  @@index([createdAt])
+}
+
+/// One email in a ticket's conversation, inbound or outbound.
+model Message {
+  id        Int              @id @default(autoincrement())
+  ticketId  Int
+  direction MessageDirection
+  fromEmail String
+  toEmail   String
+  subject   String
+  bodyText  String
+  bodyHtml  String?
+
+  /// The email's Message-ID header. Inbound replies are threaded onto a ticket
+  /// by matching their In-Reply-To / References headers against this value.
+  emailMessageId String? @unique
+  inReplyTo      String?
+
+  /// The agent who sent an OUTBOUND message. Null for INBOUND messages.
+  authorId Int?
+  author   User? @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Knowledge base (used as context for AI suggested replies)
+// ---------------------------------------------------------------------------
+
+model KnowledgeArticle {
+  id        Int             @id @default(autoincrement())
+  title     String
+  content   String
+  /// Optional: lets the AI pull articles relevant to the ticket's category.
+  category  TicketCategory?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([category])
+}
