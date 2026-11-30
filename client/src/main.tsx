@@ -6,15 +6,24 @@ import Layout from './components/Layout.tsx'
 import HomePage from './pages/HomePage.tsx'
 import DbCheckPage from './pages/DbCheckPage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
+import LoginPage from './pages/LoginPage.tsx'
+import RequireAuth from './components/RequireAuth.tsx'
 
 const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
   {
-    path: '/',
-    element: <Layout />,
+    // Every page below requires a signed-in user.
+    element: <RequireAuth />,
     children: [
-      { index: true, element: <HomePage /> },
-      { path: 'db-check', element: <DbCheckPage /> },
-      { path: '*', element: <NotFoundPage /> },
+      {
+        path: '/',
+        element: <Layout />,
+        children: [
+          { index: true, element: <HomePage /> },
+          { path: 'db-check', element: <DbCheckPage /> },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ])

@@ -46,9 +46,11 @@ Read the relevant doc before starting a phase. Work through the phases in order 
 
 ```
 client/          React + TypeScript (Vite), Tailwind CSS v4, React Router
-  src/main.tsx         router setup (/, /db-check)
+  src/main.tsx         router setup: /login public; /, /db-check wrapped in RequireAuth
   src/api.ts           fetch helper, server URL from VITE_API_URL (default http://localhost:3000)
-  src/components/      Layout (nav + <Outlet/>)
+  src/lib/auth-client.ts  Better Auth React client (useSession, signIn, signOut; user.role typed)
+  src/components/      Layout (nav, user name/role, sign out), RequireAuth (redirects to /login)
+  src/pages/LoginPage.tsx  email/password form, returns to the page that redirected
   src/pages/           HomePage (calls GET /api/health), DbCheckPage (calls POST /api/db-check)
 server/          Express 5 + TypeScript (ESM, NodeNext)
   src/index.ts         Express app and routes
