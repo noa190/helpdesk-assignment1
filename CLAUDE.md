@@ -19,7 +19,7 @@ Read the relevant doc before starting a phase. Work through the phases in order 
 - **Frontend**: React + TypeScript, Tailwind CSS, React Router (`/client`)
 - **Backend**: Node.js + Express + TypeScript (`/server`)
 - **Database**: PostgreSQL via Prisma ORM
-- **Auth**: session-based, with sessions stored in the database (not JWT)
+- **Auth**: Better Auth 1.7 (email/password), sessions stored in the database (not JWT)
 - **AI**: Claude API (Anthropic SDK), called only from the server
 - **Email**: SendGrid or Mailgun for inbound webhooks and outbound replies (not yet chosen)
 - **Deployment**: Docker + Docker Compose
@@ -53,6 +53,9 @@ client/          React + TypeScript (Vite), Tailwind CSS v4, React Router
 server/          Express 5 + TypeScript (ESM, NodeNext)
   src/index.ts         Express app and routes
   src/lib/prisma.ts    shared Prisma Client (import from here)
+  src/lib/auth.ts      Better Auth config (Prisma adapter, serial Int IDs, sign-up disabled, user.role)
+  src/lib/require-auth.ts  requireAuth middleware: 401 or res.locals.auth = { user, session }
+  src/scripts/seed-admin.ts  creates the admin from ADMIN_* env vars (idempotent)
   src/lib/db-roundtrip.ts  writes and reads back a synthetic ticket
   src/scripts/db-check.ts  CLI for the same check
   prisma/schema.prisma, prisma/migrations/
@@ -79,12 +82,15 @@ Prisma 7.10.1 (pinned; npm's `latest` tag is an 8.0 release candidate). Config i
 - `npm run build` / `npm start`: compile to `dist/` and run it
 - `npm run typecheck`: TypeScript type check
 - `npm run db:check`: write and read back a synthetic ticket through Prisma
+- `npm run db:seed`: create the admin user from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME`
 - `npm run prisma:deploy`: apply existing migrations (clean setup)
 - `npm run prisma:migrate -- --name <name>`: create and apply a migration after editing the schema
 - `npm run prisma:generate`: regenerate the client
 - `npm run prisma:studio`: browse the database
 
-Endpoints: `GET /api/health`, `POST /api/db-check`. Unknown routes return `404 {"error": "Not found"}`, errors return `500 {"error": ...}`.
+Endpoints: `GET /api/health`, `POST /api/db-check`, `GET /api/me` (requires auth).
+
+Auth (Better Auth, mounted at `/api/auth/*splat` before `express.json()`): `POST /api/auth/sign-in/email` `{email, password}` sets the `better-auth.session_token` cookie, `POST /api/auth/sign-out`, `GET /api/auth/get-session`. Public sign-up is disabled (`disableSignUp`); users are created server-side via `auth.$context` internalAdapter (see the seed script). The User/Session/Account/Verification models follow Better Auth's schema; after changing auth config, compare with `npx auth@1.7.29 generate` output. Better Auth returns user IDs as strings (`"1"`) even though the column is Int. The client must send requests with `credentials: "include"`. Unknown routes return `404 {"error": "Not found"}`, errors return `500 {"error": ...}`.
 
 ### Client (run from `/client`, http://localhost:5173)
 

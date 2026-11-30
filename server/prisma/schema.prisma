@@ -46,33 +46,74 @@ enum MessageDirection {
 // Users and authentication
 // ---------------------------------------------------------------------------
 
+/// Better Auth core model. `role` is a Better Auth additional field (input: false).
+/// Passwords are not stored here; Better Auth keeps them in Account.password.
 model User {
-  id           Int      @id @default(autoincrement())
-  email        String   @unique
-  name         String
-  passwordHash String
-  role         Role     @default(AGENT)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            Int      @id @default(autoincrement())
+  email         String   @unique
+  name          String
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          Role     @default(AGENT)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   sessions        Session[]
+  accounts        Account[]
   assignedTickets Ticket[]  @relation("TicketAssignee")
   sentMessages    Message[] @relation("MessageAuthor")
 }
 
-/// Database-backed login session. `id` is a SHA-256 hash of the token stored in
-/// the session cookie, so a leaked database row cannot be used to log in.
+/// Better Auth database session. The session cookie holds `token`.
 /// Sessions are deleted with their user, which logs a deleted agent out at once.
 model Session {
-  id        String   @id
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
   userId    Int
   expiresAt DateTime
+  ipAddress String?
+  userAgent String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+/// Better Auth login method for a user. For email/password, providerId is
+/// "credential" and `password` holds the hash.
+model Account {
+  id                    Int       @id @default(autoincrement())
+  accountId             String
+  providerId            String
+  userId                Int
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Better Auth short-lived tokens (email verification, password reset).
+model Verification {
+  id         Int      @id @default(autoincrement())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
 }
 
 // ---------------------------------------------------------------------------
