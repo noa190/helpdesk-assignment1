@@ -8,7 +8,12 @@ import { execFileSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { config } from "dotenv";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
+
+// Paths below (.env.test, prisma config, seed script) are relative to /server,
+// so work from there even when started from another folder (e.g. /e2e).
+process.chdir(fileURLToPath(new URL("../../", import.meta.url)));
 
 const envFile = process.env.ENV_FILE ?? ".env.test";
 config({ path: envFile, quiet: true, override: true });
