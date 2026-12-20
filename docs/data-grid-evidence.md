@@ -25,9 +25,9 @@ SELECT id, "userId", "expiresAt", "createdAt" FROM "Session" ORDER BY id DESC;  
 
 | Record ids | Expected | Actual |
 | --- | --- | --- |
-| User 2, Account 2, Session 19 | session exists after sign-in, gone after sign-out | User 2 `agent@example.com` (AGENT), Account 2 `providerId = credential`. Sign-in added Session 19 (user 2, expires 2026-12-27). Sign-out screenshot: not taken yet. |
+| User 2, Account 2, Session 19 | session exists after sign-in, gone after sign-out | User 2 `agent@example.com` (AGENT), Account 2 `providerId = credential`. Sign-in added Session 19 (user 2, expires 2026-12-27). After sign-out Session 19 is gone (token column cropped). |
 
-Screenshots: [before sign-in](screenshots/datagrid-1a-session-before-login.png), [after sign-in](screenshots/datagrid-1b-session-after-login.png).
+Screenshots: [before sign-in](screenshots/datagrid-1a-session-before-login.png), [after sign-in](screenshots/datagrid-1b-session-after-login.png), [after sign-out](screenshots/datagrid-1c-session-after-logout.png).
 
 ## 2. Ticket, Message, AuditEvent
 
@@ -65,7 +65,7 @@ SELECT id, status, "parentTicketId" FROM "Ticket" WHERE "customerEmail" = 'stude
 | --- | --- | --- |
 | Ticket 8 (closed), Ticket 9 (new) | count 1; new.parentTicketId = closed id | Second ingest printed `duplicate`; count = 1 (Message 4 only). Ticket 9 has `parentTicketId = 8`. |
 
-Screenshots: [messages, no duplicate](screenshots/datagrid-3a-message-no-duplicate.png), [tickets after the reply](screenshots/datagrid-3b-ticket-followup.png).
+Screenshots: [messages, no duplicate](screenshots/datagrid-3a-message-no-duplicate.png), [tickets after the reply](screenshots/datagrid-3b-ticket-followup.png), [`parentTicketId` column](screenshots/datagrid-3c-ticket-parent-id.png) (the row created at 17:46:47 is ticket 9, with `parentTicketId = 8`).
 
 ## 4. Draft, Outbox and the outbound message
 

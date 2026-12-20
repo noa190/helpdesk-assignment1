@@ -50,7 +50,7 @@ database volume (or another `POSTGRES_DB`) so it does not share data with the de
 ## Open issues
 
 - Real mail provider (SendGrid/Mailgun webhooks and sending) and a real AI model are not implemented.
-- Data Grid evidences are captured (`docs/data-grid-evidence.md`, sign-out shot still missing). The clean-clone check is still to be done by hand.
+- Data Grid evidences are captured (`docs/data-grid-evidence.md`). The clean-clone check is still to be done by hand.
 - No UI to reassign tickets; an agent with history cannot be deleted (by design, 409 explains why).
 - The dashboard counts include the 4 synthetic tickets that Assignment 1's `db:check` left in the
   development database (tickets are never deleted).

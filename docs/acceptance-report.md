@@ -20,7 +20,7 @@ Run on 2026-12-20, Windows 11, Node 26.13, PostgreSQL 18 in Docker, against the 
 | 9 | AI and sources | Valid category; summary cites existing messages; reply cites existing KB items; no knowledge → clarification; nothing sent without approval | `ai.test.ts` (5 tests); e2e classify → approve, summary, KB-LOGIN-01 | ✅ |
 | 10 | Failures and malicious input | AI or mail failure keeps the draft and never shows success; manual work continues; customer text changes no permissions; logs have no secrets | `ai.test.ts` failures (invalid/timeout/error → manual status change still 200), unknown sources, prompt injection, log test; `outbox.test.ts` failed approval keeps draft, FAILED never SENT | ✅ |
 | 11 | Full browser flow | Playwright runs the application flow against isolated DB and services with assertions | `e2e/tests/full-flow.spec.ts`, HTML report `reports/playwright-html` | ✅ |
-| 12 | Data Grid and reproduction | Four DB evidences match app actions; clean copy can be set up from the README | `docs/data-grid-evidence.md` | ⏳ Data Grid screenshots captured (one sign-out shot still missing); the clean-clone run is still to be done on her machine |
+| 12 | Data Grid and reproduction | Four DB evidences match app actions; clean copy can be set up from the README | `docs/data-grid-evidence.md` | ⏳ Data Grid screenshots captured; the clean-clone run is still to be done on her machine |
 
 ## Tested in mock only
 
