@@ -4,7 +4,7 @@ import { signOut, useSession } from '../lib/auth-client.ts'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `rounded-md px-3 py-2 text-sm font-medium ${
-    isActive ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-200'
+    isActive ? 'text-indigo-700 underline decoration-2 underline-offset-8' : 'text-slate-700 hover:text-indigo-700'
   }`
 
 export default function Layout() {
@@ -41,12 +41,17 @@ export default function Layout() {
           <NavLink to="/db-check" className={linkClass}>
             Database check
           </NavLink>
+          {session?.user.role === 'ADMIN' && (
+            <NavLink to="/users" className={linkClass}>
+              Users
+            </NavLink>
+          )}
           {session && (
             <div className="ml-auto flex items-center gap-3">
               <span className="text-sm text-slate-600">
                 {session.user.name}
                 {session.user.role && (
-                  <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                  <span className="ml-2 rounded border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700">
                     {session.user.role === 'ADMIN' ? 'Admin' : 'Agent'}
                   </span>
                 )}

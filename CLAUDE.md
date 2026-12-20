@@ -16,7 +16,7 @@ Read the relevant doc before starting a phase. Work through the phases in order 
 
 ## Tech Stack
 
-- **Frontend**: React + TypeScript, Tailwind CSS, React Router (`/client`)
+- **Frontend**: React + TypeScript, Tailwind CSS, shadcn/ui, React Hook Form + Zod, React Router (`/client`)
 - **Backend**: Node.js + Express + TypeScript (`/server`)
 - **Database**: PostgreSQL via Prisma ORM
 - **Auth**: Better Auth 1.7 (email/password), sessions stored in the database (not JWT)
@@ -41,17 +41,21 @@ Read the relevant doc before starting a phase. Work through the phases in order 
 - Keep secrets (DB URL, Anthropic API key, email provider key, session secret) in `.env` files. Never commit them. Provide a `.env.example` file.
 - Validate input and return consistent error responses on every endpoint.
 - Frontend pages need loading and error states.
+- Build UI from the shadcn/ui components in `client/src/components/ui`. `@/` is an alias for `client/src/`.
+- Build forms with React Hook Form and a Zod schema (see `LoginPage.tsx`).
+- Put admin-only pages under `RequireAdmin` in `client/src/main.tsx`. It only guards the UI, so their API endpoints need a server-side role check too (no `requireAdmin` middleware exists yet).
 
 ## Project Structure
 
 ```
 client/          React + TypeScript (Vite), Tailwind CSS v4, React Router
-  src/main.tsx         router setup: /login public; /, /db-check wrapped in RequireAuth
+  src/main.tsx         router setup: /login public; /, /db-check wrapped in RequireAuth; /users also in RequireAdmin
   src/api.ts           fetch helper, server URL from VITE_API_URL (default http://localhost:3000)
-  src/lib/auth-client.ts  Better Auth React client (useSession, signIn, signOut; user.role typed)
-  src/components/      Layout (nav, user name/role, sign out), RequireAuth (redirects to /login)
-  src/pages/LoginPage.tsx  email/password form, returns to the page that redirected
-  src/pages/           HomePage (calls GET /api/health), DbCheckPage (calls POST /api/db-check)
+  src/lib/auth-client.ts  Better Auth React client (useSession, signIn, signOut; user.role typed from the server config via `inferAdditionalFields<typeof auth>()`)
+  src/components/      Layout (nav with admin-only Users link, user name/role, sign out), RequireAuth (redirects to /login), RequireAdmin (non-admins go to /)
+  src/components/ui/   shadcn/ui components (config in components.json)
+  src/pages/LoginPage.tsx  email/password form (React Hook Form + Zod, shadcn/ui), returns to the page that redirected
+  src/pages/           HomePage (calls GET /api/health), DbCheckPage (calls POST /api/db-check), UsersPage (admin only, heading only so far)
 server/          Express 5 + TypeScript (ESM, NodeNext)
   src/index.ts         Express app and routes
   src/lib/prisma.ts    shared Prisma Client (import from here)
@@ -92,11 +96,11 @@ Prisma 7.10.1 (pinned; npm's `latest` tag is an 8.0 release candidate). Config i
 
 Endpoints: `GET /api/health`, `POST /api/db-check`, `GET /api/me` (requires auth).
 
-Auth (Better Auth, mounted at `/api/auth/*splat` before `express.json()`): `POST /api/auth/sign-in/email` `{email, password}` sets the `better-auth.session_token` cookie, `POST /api/auth/sign-out`, `GET /api/auth/get-session`. Public sign-up is disabled (`disableSignUp`); users are created server-side via `auth.$context` internalAdapter (see the seed script). The User/Session/Account/Verification models follow Better Auth's schema; after changing auth config, compare with `npx auth@1.7.29 generate` output. Better Auth returns user IDs as strings (`"1"`) even though the column is Int. The client must send requests with `credentials: "include"`. Unknown routes return `404 {"error": "Not found"}`, errors return `500 {"error": ...}`.
+Auth (Better Auth, mounted at `/api/auth/*splat` before `express.json()`): `POST /api/auth/sign-in/email` `{email, password}` sets the `better-auth.session_token` cookie, `POST /api/auth/sign-out`, `GET /api/auth/get-session`. Public sign-up is disabled (`disableSignUp`); users are created server-side via `auth.$context` internalAdapter (see the seed script). There is no command or endpoint for creating agents yet. The User/Session/Account/Verification models follow Better Auth's schema; after changing auth config, compare with `npx auth@1.7.29 generate` output. Better Auth returns user IDs as strings (`"1"`) even though the column is Int. The client must send requests with `credentials: "include"`. Unknown routes return `404 {"error": "Not found"}`, errors return `500 {"error": ...}`.
 
 ### Client (run from `/client`, http://localhost:5173)
 
 - `npm install`
 - `npm run dev`: Vite dev server
-- `npm run build`: type check and production build
+- `npm run build`: type check and production build. Needs `npm install` in `/server` first: `auth-client.ts` imports the server's auth type
 - `npm run lint`: oxlint

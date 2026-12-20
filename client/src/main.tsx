@@ -7,7 +7,9 @@ import HomePage from './pages/HomePage.tsx'
 import DbCheckPage from './pages/DbCheckPage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
+import UsersPage from './pages/UsersPage.tsx'
 import RequireAuth from './components/RequireAuth.tsx'
+import RequireAdmin from './components/RequireAdmin.tsx'
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -21,6 +23,11 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <HomePage /> },
           { path: 'db-check', element: <DbCheckPage /> },
+          {
+            // Admin-only pages.
+            element: <RequireAdmin />,
+            children: [{ path: 'users', element: <UsersPage /> }],
+          },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
