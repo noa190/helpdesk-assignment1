@@ -9,6 +9,7 @@ build/
 .env
 .env.*
 !.env.example
+!.env.test.example
 
 # Generated Prisma Client (recreated by `npm install` / `prisma generate`)
 server/src/generated/
@@ -20,3 +21,12 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local database backups
+backups/
+
+# Local mock mail log and test reports
+server/var/
+test-results/
+playwright-report/
+reports/

@@ -1,5 +1,8 @@
-import "dotenv/config";
+import { config } from "dotenv";
 import { defineConfig } from "prisma/config";
+
+// ENV_FILE=.env.test points the CLI at the test database (see npm run test:db).
+config({ path: process.env.ENV_FILE ?? ".env", quiet: true });
 
 export default defineConfig({
   schema: "prisma/schema.prisma",

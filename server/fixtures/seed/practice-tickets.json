@@ -1,0 +1,35 @@
+[
+  {
+    "fixture": {
+      "messageId": "<demo-001@customers.example>",
+      "from": { "email": "yael.cohen@customers.example", "name": "Yael Cohen" },
+      "to": "support@helpdesk.local",
+      "subject": "מה שעות הפעילות שלכם?",
+      "text": "שלום, רציתי לדעת באילו ימים ושעות אתם זמינים בטלפון. תודה, יעל"
+    },
+    "status": "OPEN",
+    "category": "GENERAL_QUESTION"
+  },
+  {
+    "fixture": {
+      "messageId": "<demo-002@customers.example>",
+      "from": { "email": "omer.levi@customers.example", "name": "Omer Levi" },
+      "to": "support@helpdesk.local",
+      "subject": "בקשת החזר על מנוי כפול",
+      "text": "שלום, חויבתי פעמיים על המנוי החודשי. אבקש החזר על החיוב הכפול. עומר"
+    },
+    "status": "OPEN",
+    "category": "REFUND_REQUEST"
+  },
+  {
+    "fixture": {
+      "messageId": "<demo-003@customers.example>",
+      "from": { "email": "noam.mizrahi@customers.example", "name": "Noam Mizrahi" },
+      "to": "support@helpdesk.local",
+      "subject": "איך משנים את כתובת המייל בחשבון?",
+      "text": "היי, עברתי לכתובת מייל חדשה. איך מעדכנים אותה בחשבון? נועם"
+    },
+    "status": "RESOLVED",
+    "category": "GENERAL_QUESTION"
+  }
+]

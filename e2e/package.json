@@ -1,0 +1,16 @@
+{
+  "name": "e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node ../server/node_modules/tsx/dist/cli.mjs ../server/src/scripts/test-db.ts && playwright test",
+    "test:only": "playwright test",
+    "report": "playwright show-report ../reports/playwright-html",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "typescript": "~7.0.2"
+  }
+}

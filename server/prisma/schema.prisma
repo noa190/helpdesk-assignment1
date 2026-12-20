@@ -42,6 +42,40 @@ enum MessageDirection {
   OUTBOUND
 }
 
+/// RECEIVED for inbound mail. Outbound mail is QUEUED until the worker gets a
+/// result from the mail provider: SENT (provider confirmed), FAILED (provider
+/// refused, not delivered) or UNKNOWN (no answer, it may have been delivered).
+enum MessageStatus {
+  RECEIVED
+  QUEUED
+  SENT
+  FAILED
+  UNKNOWN
+}
+
+/// Who did something recorded in AuditEvent.
+enum ActorType {
+  USER
+  SYSTEM
+}
+
+/// A draft is edited until an agent approves it; approval queues a message.
+enum DraftStatus {
+  DRAFT
+  APPROVED
+}
+
+/// PENDING: waiting for the worker. SENDING: claimed by the worker.
+/// SENT: provider confirmed. FAILED: provider refused after the last attempt.
+/// UNKNOWN: the send was interrupted (timeout, crash); never resent automatically.
+enum OutboxStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
+}
+
 // ---------------------------------------------------------------------------
 // Users and authentication
 // ---------------------------------------------------------------------------
@@ -60,8 +94,11 @@ model User {
 
   sessions        Session[]
   accounts        Account[]
-  assignedTickets Ticket[]  @relation("TicketAssignee")
-  sentMessages    Message[] @relation("MessageAuthor")
+  assignedTickets Ticket[]     @relation("TicketAssignee")
+  sentMessages    Message[]    @relation("MessageAuthor")
+  auditEvents     AuditEvent[] @relation("AuditActor")
+  createdDrafts   Draft[]      @relation("DraftCreatedBy")
+  updatedDrafts   Draft[]      @relation("DraftUpdatedBy")
 }
 
 /// Better Auth database session. The session cookie holds `token`.
@@ -122,74 +159,175 @@ model Verification {
 
 /// A support request. Created from an inbound email; later emails in the same
 /// thread become Messages on this ticket instead of new tickets.
+/// Tickets are never deleted. `version` grows by one on every change, so an
+/// update sent with an older version is rejected (409) instead of overwriting.
 model Ticket {
-  id            Int             @id @default(autoincrement())
+  id            Int            @id @default(autoincrement())
   subject       String
-  status        TicketStatus    @default(OPEN)
-  /// Null until the AI (or an agent) classifies the ticket.
-  category      TicketCategory?
+  status        TicketStatus   @default(OPEN)
+  category      TicketCategory @default(GENERAL_QUESTION)
   customerEmail String
   customerName  String?
+  version       Int            @default(1)
+
+  /// A reply to a closed ticket opens a new ticket that points to the old one.
+  parentTicketId Int?
+  parentTicket   Ticket?  @relation("TicketFollowUp", fields: [parentTicketId], references: [id], onDelete: Restrict)
+  followUps      Ticket[] @relation("TicketFollowUp")
 
   /// AI-generated summary, cached so it is not regenerated on every view.
   aiSummary          String?
   aiSummaryUpdatedAt DateTime?
 
-  /// Unassigned when null. Set to null if the assigned agent is deleted.
+  /// Unassigned when null. An agent with assigned tickets cannot be deleted.
   assignedToId Int?
-  assignedTo   User? @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedTo   User? @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  messages Message[]
+  messages    Message[]
+  auditEvents AuditEvent[]
+  drafts      Draft[]
 
   @@index([status])
   @@index([category])
   @@index([assignedToId])
   @@index([customerEmail])
   @@index([createdAt])
+  @@index([updatedAt])
+  @@index([parentTicketId])
 }
 
 /// One email in a ticket's conversation, inbound or outbound.
+/// (provider, externalMessageId) is unique, so the same inbound email is
+/// stored once even when it is ingested again or twice at the same time.
+/// Inbound mail always has an externalMessageId; an outbound message gets it
+/// from the provider when the worker sends it.
 model Message {
   id        Int              @id @default(autoincrement())
   ticketId  Int
   direction MessageDirection
+  status    MessageStatus
   fromEmail String
   toEmail   String
   subject   String
   bodyText  String
   bodyHtml  String?
 
-  /// The email's Message-ID header. Inbound replies are threaded onto a ticket
-  /// by matching their In-Reply-To / References headers against this value.
-  emailMessageId String? @unique
-  inReplyTo      String?
+  /// The mail provider (or input adapter) the id below comes from, e.g. "fixture" or "mock".
+  provider          String
+  /// The email's Message-ID header as given by the provider.
+  externalMessageId String?
+  /// In-Reply-To and References headers of an inbound email, used for threading.
+  inReplyTo         String?
+  references        String[] @default([])
 
-  /// The agent who sent an OUTBOUND message. Null for INBOUND messages.
+  /// The agent who approved an OUTBOUND message. Null for INBOUND messages.
   authorId Int?
-  author   User? @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  author   User? @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: Restrict)
 
-  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket Ticket  @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  outbox Outbox?
+  draft  Draft?
 
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, externalMessageId])
+  @@index([ticketId, createdAt])
+  @@index([externalMessageId])
+}
+
+/// Business activity on a ticket (or on users), kept separate from technical logs.
+/// actorType SYSTEM is used for ingestion, the worker and seeds.
+model AuditEvent {
+  id        Int       @id @default(autoincrement())
+  ticketId  Int?
+  action    String
+  actorType ActorType
+  actorId   Int?
+  /// Small structured details (old/new status, ids). Never message bodies or secrets.
+  details   Json?
+  createdAt DateTime  @default(now())
+
+  ticket Ticket? @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  actor  User?   @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([ticketId, createdAt])
+  @@index([actorId])
+}
+
+// ---------------------------------------------------------------------------
+// Replies: drafts and the outbox
+// ---------------------------------------------------------------------------
+
+/// A reply an agent is writing. Saving a draft never sends anything.
+/// Approving it creates the outbound Message and its Outbox row in one transaction.
+model Draft {
+  id          Int         @id @default(autoincrement())
+  ticketId    Int
+  body        String
+  status      DraftStatus @default(DRAFT)
+  version     Int         @default(1)
+  createdById Int
+  updatedById Int
+  /// Set when the draft is approved.
+  messageId   Int?        @unique
+  approvedAt  DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("DraftCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy User     @relation("DraftUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  message   Message? @relation(fields: [messageId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, status])
+}
+
+/// One outbound email waiting for, or done with, the worker.
+/// idempotencyKey is unique: approving twice with the same key returns the
+/// first result; the same key with different content is rejected.
+model Outbox {
+  id                Int          @id @default(autoincrement())
+  messageId         Int          @unique
+  idempotencyKey    String       @unique
+  /// SHA-256 of draft id + body, to detect a reused key with other content.
+  payloadHash       String
+  status            OutboxStatus @default(PENDING)
+  attempts          Int          @default(0)
+  maxAttempts       Int          @default(3)
+  nextAttemptAt     DateTime     @default(now())
+  lockedAt          DateTime?
+  lastError         String?
+  providerMessageId String?
+  sentAt            DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
 }
 
 // ---------------------------------------------------------------------------
 // Knowledge base (used as context for AI suggested replies)
 // ---------------------------------------------------------------------------
 
+/// A study knowledge-base article. `key` is the stable id the AI cites
+/// (e.g. KB-LOGIN-01); `version` grows when the content changes.
 model KnowledgeArticle {
-  id        Int             @id @default(autoincrement())
+  id        Int            @id @default(autoincrement())
+  key       String         @unique
+  version   Int            @default(1)
   title     String
   content   String
-  /// Optional: lets the AI pull articles relevant to the ticket's category.
+  /// Keywords used by the mock AI to find relevant articles.
+  keywords  String[]       @default([])
   category  TicketCategory?
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
   @@index([category])
 }

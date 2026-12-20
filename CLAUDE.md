@@ -4,103 +4,103 @@ This file gives Claude Code guidance for working in this repository.
 
 ## Project
 
-An AI-powered ticket management system for support emails. Incoming emails become tickets. Claude classifies each ticket, summarizes it and suggests replies using a knowledge base. Agents manage tickets through a web dashboard.
+An AI-powered ticket management system for support emails. Incoming emails become tickets. AI classifies each ticket, summarizes it and suggests replies using a knowledge base. Agents manage tickets through a Hebrew (RTL) web app.
 
-Phase 1 (project setup) is done: a React client, an Express server and PostgreSQL in Docker connected through Prisma. The source-of-truth documents are:
+Assignments 1 and 2 are done (tags `assignment-1`, `assignment-2`). Email and AI run in mock mode (`MAIL_MODE=mock`, `AI_MODE=mock`), labelled in the UI. The source-of-truth documents are:
 
-- `project-scope.md`: the problem, features, statuses, categories and roles
+- `project-scope.md`: the problem, features, statuses, categories, roles and the Assignment 2 decisions
 - `tech-stack.md`: the chosen technologies
 - `implementation-plan.md`: the phased task checklist. Tick items (`- [x]`) as they are completed.
-
-Read the relevant doc before starting a phase. Work through the phases in order unless told otherwise.
+- `docs/api-contract.md`: every endpoint. Update it when an endpoint changes.
+- `docs/permissions-audit.md`, `docs/acceptance-report.md`, `docs/handoff.md`
 
 ## Tech Stack
 
 - **Frontend**: React + TypeScript, Tailwind CSS, shadcn/ui, React Hook Form + Zod, React Router (`/client`)
-- **Backend**: Node.js + Express + TypeScript (`/server`)
-- **Database**: PostgreSQL via Prisma ORM
-- **Auth**: Better Auth 1.7 (email/password), sessions stored in the database (not JWT)
-- **AI**: Claude API (Anthropic SDK), called only from the server
-- **Email**: SendGrid or Mailgun for inbound webhooks and outbound replies (not yet chosen)
-- **Deployment**: Docker + Docker Compose
+- **Backend**: Node.js + Express 5 + TypeScript (`/server`), Zod validation
+- **Database**: PostgreSQL via Prisma ORM (migrations only; never reset the dev DB)
+- **Auth**: Better Auth 1.7 (email/password), database sessions, cookie cache off, sign-up disabled
+- **AI**: `AIProvider` interface, mock provider; a real Claude provider would run only on the server
+- **Email**: provider-neutral ingestion + fixture adapter; `MailProvider` with a mock; outbox worker
+- **Tests**: `node:test` integration tests and Playwright against `helpdesk_test`
 
 ## Domain Rules
 
-- Ticket statuses: `Open`, `Resolved`, `Closed`
-- Ticket categories: `General Question`, `Technical Question`, `Refund Request`
+- Ticket statuses: `OPEN`, `RESOLVED`, `CLOSED`. Allowed: OPEN→RESOLVED, RESOLVED→OPEN, RESOLVED→CLOSED. CLOSED is final.
+- Ticket categories: `GENERAL_QUESTION` (default), `TECHNICAL_QUESTION`, `REFUND_REQUEST`.
+- Every ticket change sends `version`; a stale version is 409. Tickets and history are never deleted.
+- Every ticket change writes an `AuditEvent` (actor USER or SYSTEM). Never put message bodies or secrets in audit details or logs.
 - Roles:
-  - **Admin**: seeded at deployment. Manages agent users.
-  - **Agent**: created by an admin. Views and manages tickets.
-- User management endpoints and pages are admin-only. Enforce this on the server, not just in the UI.
-- Email replies must thread onto the existing ticket instead of creating a new one.
+  - **Admin**: seeded. Manages agent users, sees outbox failures.
+  - **Agent**: created by an admin. Views and manages all tickets.
+- Admin-only endpoints use `requireAdmin` on the server; pages also go under `RequireAdmin` in `client/src/main.tsx`.
+- Every write request must come from an allowed Origin (`requireTrustedOrigin`); bodies are JSON.
+- Threading: known Message-ID AND the ticket's customer address. Reply to a closed ticket → new ticket with `parentTicketId`.
+- Replies: draft → agent approval (idempotency key) → Message QUEUED + one Outbox row in one transaction → worker. `SENT` only after the provider confirms; `UNKNOWN` is never resent automatically.
+- AI never changes data or sends email; agents approve. Validate AI output, cite only existing messages / KB articles.
 
 ## Conventions
 
-- Monorepo layout: `/client` and `/server`, each with its own `package.json`.
+- Monorepo layout: `/client`, `/server`, `/e2e`, each with its own `package.json`.
 - Use TypeScript everywhere and avoid `any`.
-- Keep secrets (DB URL, Anthropic API key, email provider key, session secret) in `.env` files. Never commit them. Provide a `.env.example` file.
-- Validate input and return consistent error responses on every endpoint.
-- Frontend pages need loading and error states.
-- Build UI from the shadcn/ui components in `client/src/components/ui`. `@/` is an alias for `client/src/`.
-- Build forms with React Hook Form and a Zod schema (see `LoginPage.tsx`).
-- Put admin-only pages under `RequireAdmin` in `client/src/main.tsx`. It only guards the UI, so their API endpoints need a server-side role check too (no `requireAdmin` middleware exists yet).
+- Keep secrets in `.env` files (`server/.env`, `server/.env.test`, root `.env`). Never commit them. Keep the `.env*.example` files current.
+- Validate input with Zod (`parseInput`), throw `HttpError` helpers; errors are `{error, code, details?}`.
+- Frontend pages need loading, empty and error states (`components/States.tsx`); messages are shown as plain text.
+- UI text is Hebrew; use logical Tailwind classes (`ms-`, `me-`, `text-start`).
+- Build UI from shadcn/ui components in `client/src/components/ui`. `@/` is an alias for `client/src/`.
+- Build forms with React Hook Form and a Zod schema (see `LoginPage.tsx`, `UsersPage.tsx`).
 
 ## Project Structure
 
 ```
-client/          React + TypeScript (Vite), Tailwind CSS v4, React Router
-  src/main.tsx         router setup: /login public; /, /db-check wrapped in RequireAuth; /users also in RequireAdmin
-  src/api.ts           fetch helper, server URL from VITE_API_URL (default http://localhost:3000)
-  src/lib/auth-client.ts  Better Auth React client (useSession, signIn, signOut; user.role typed from the server config via `inferAdditionalFields<typeof auth>()`)
-  src/components/      Layout (nav with admin-only Users link, user name/role, sign out), RequireAuth (redirects to /login), RequireAdmin (non-admins go to /)
-  src/components/ui/   shadcn/ui components (config in components.json)
-  src/pages/LoginPage.tsx  email/password form (React Hook Form + Zod, shadcn/ui), returns to the page that redirected
-  src/pages/           HomePage (calls GET /api/health), DbCheckPage (calls POST /api/db-check), UsersPage (admin only, heading only so far)
-server/          Express 5 + TypeScript (ESM, NodeNext)
-  src/index.ts         Express app and routes
-  src/lib/prisma.ts    shared Prisma Client (import from here)
-  src/lib/auth.ts      Better Auth config (Prisma adapter, serial Int IDs, sign-up disabled, user.role)
-  src/lib/require-auth.ts  requireAuth middleware: 401 or res.locals.auth = { user, session }
-  src/scripts/seed-admin.ts  creates the admin from ADMIN_* env vars (idempotent)
-  src/lib/db-roundtrip.ts  writes and reads back a synthetic ticket
-  src/scripts/db-check.ts  CLI for the same check
-  prisma/schema.prisma, prisma/migrations/
-compose.yaml     PostgreSQL only
+client/src/
+  main.tsx               router (RTL Direction provider): /login; /, /tickets, /tickets/:id, /db-check in RequireAuth; /users, /outbox also in RequireAdmin
+  api.ts                 apiRequest (JSON, credentials: include, ApiError with status/code)
+  lib/labels.ts          Hebrew labels, allowed transitions, errorText(code)
+  pages/                 DashboardPage, TicketsPage (filters in the URL), TicketDetailPage (status, AI panel, draft editor, approval dialog, history), UsersPage, OutboxPage, LoginPage
+server/src/
+  app.ts                 createApp({aiProvider?}): requestLog, CORS, Origin check, Better Auth, requireAuth, routes, error handler
+  index.ts               API entry; worker/index.ts worker entry
+  lib/env.ts             loads ENV_FILE (default .env); lib/prisma.ts shared client; lib/auth.ts Better Auth; lib/errors.ts
+  middleware/            auth (requireAuth, requireAdmin), origin (CSRF, JSON), request-log
+  routes/                tickets.ts (tickets, drafts, AI), admin.ts (users, outbox)
+  services/              tickets, drafts, outbox, users, audit
+  mail/                  ingest.ts, fixture-adapter.ts, provider.ts (mock)
+  ai/                    provider.ts, mock-provider.ts, service.ts
+  worker/outbox-worker.ts  claim (SKIP LOCKED), send with timeout, retry, recoverInterrupted
+  scripts/               seed.ts, ingest.ts, test-db.ts, db-check.ts
+server/fixtures/         emails/*.json, seed/knowledge-base.json, seed/practice-tickets.json
+server/tests/            integration tests (one file per area)
+e2e/                     Playwright config and tests/full-flow.spec.ts
+compose.yaml             PostgreSQL only
 ```
 
 ## Commands
 
 ### Database (PostgreSQL 18 via Docker Compose, run from the repo root)
 
-- `cp .env.example .env`: first time only, then set the password
-- `docker compose up -d --wait`: start the database (container `helpdesk-postgres`, port 5432, volume `helpdesk-pgdata`, database `helpdesk`)
-- `docker compose down`: stop it (data is kept in the volume)
-- `docker exec -it helpdesk-postgres psql -U postgres -d helpdesk`: open a psql shell
+- `docker compose up -d --wait` / `docker compose down`: start / stop (data stays in volume `helpdesk-pgdata`)
+- `docker exec -it helpdesk-postgres psql -U postgres -d helpdesk`: psql shell
 
-Credentials come from the root `.env` (see `.env.example`). The server reads `DATABASE_URL` from `server/.env` (see `server/.env.example`).
+### Server (run from `/server`)
 
-### Server (run from `/server`, http://localhost:3000)
+Prisma 7.10.1 is pinned (npm's `latest` tag is an 8.0 release candidate). Import the shared client from `src/lib/prisma.ts`.
 
-Prisma 7.10.1 (pinned; npm's `latest` tag is an 8.0 release candidate). Config is in `server/prisma.config.ts`, schema in `server/prisma/schema.prisma`. The client is generated to `server/src/generated/prisma` (gitignored) and connects through the `@prisma/adapter-pg` driver adapter. Import the shared client from `src/lib/prisma.ts`.
-
-- `npm install`: install deps (also runs `prisma generate`, works without `.env`)
-- `npm run dev`: start Express with reload (tsx watch)
-- `npm run build` / `npm start`: compile to `dist/` and run it
-- `npm run typecheck`: TypeScript type check
-- `npm run db:check`: write and read back a synthetic ticket through Prisma
-- `npm run db:seed`: create the admin user from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME`
-- `npm run prisma:deploy`: apply existing migrations (clean setup)
-- `npm run prisma:migrate -- --name <name>`: create and apply a migration after editing the schema
-- `npm run prisma:generate`: regenerate the client
-- `npm run prisma:studio`: browse the database
-
-Endpoints: `GET /api/health`, `POST /api/db-check`, `GET /api/me` (requires auth).
-
-Auth (Better Auth, mounted at `/api/auth/*splat` before `express.json()`): `POST /api/auth/sign-in/email` `{email, password}` sets the `better-auth.session_token` cookie, `POST /api/auth/sign-out`, `GET /api/auth/get-session`. Public sign-up is disabled (`disableSignUp`); users are created server-side via `auth.$context` internalAdapter (see the seed script). There is no command or endpoint for creating agents yet. The User/Session/Account/Verification models follow Better Auth's schema; after changing auth config, compare with `npx auth@1.7.29 generate` output. Better Auth returns user IDs as strings (`"1"`) even though the column is Int. The client must send requests with `credentials: "include"`. Unknown routes return `404 {"error": "Not found"}`, errors return `500 {"error": ...}`.
+- `npm run dev` (API, http://localhost:3000), `npm run worker` (outbox worker)
+- `npm run typecheck`, `npm run build`
+- `npm run prisma:deploy`: apply migrations. `npm run prisma:migrate -- --name <name>` needs an interactive shell; otherwise write the SQL with `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, make it data-preserving, and save it as a new migration folder.
+- `npm run db:seed`: admin/agent from `ADMIN_*`/`AGENT_*`, KB, practice tickets (idempotent)
+- `npm run mail:ingest -- fixtures/emails/<file>.json`: ingest an email fixture
+- `npm test`: prepare `helpdesk_test` (refuses non-`_test` DBs) and run the integration tests. `npm run test:integration` runs them without re-preparing.
 
 ### Client (run from `/client`, http://localhost:5173)
 
-- `npm install`
-- `npm run dev`: Vite dev server
-- `npm run build`: type check and production build. Needs `npm install` in `/server` first: `auth-client.ts` imports the server's auth type
-- `npm run lint`: oxlint
+- `npm run dev`, `npm run build` (needs `npm install` in `/server` first), `npm run lint`
+
+### E2E (run from `/e2e`)
+
+- `npm test`: prepares `helpdesk_test`, starts API (3100), worker and client (5174) with `server/.env.test`, runs Playwright. Reports go to `/reports`.
+
+### Windows note
+
+In Git Bash `npm run` may fail with '"node" is not recognized'; call the tools through node instead (e.g. `node --import tsx src/index.ts`). PowerShell works normally.

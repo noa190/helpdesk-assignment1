@@ -10,7 +10,7 @@ export default function RequireAuth() {
   if (isPending) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-500">
-        Checking your session…
+        בודק התחברות…
       </div>
     )
   }
@@ -19,14 +19,14 @@ export default function RequireAuth() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50">
         <p className="rounded-md bg-red-50 p-3 text-red-700">
-          Could not check your session: {error.message || error.statusText}. Is the server running?
+          לא ניתן לבדוק את ההתחברות: {error.message || error.statusText}. האם השרת פועל?
         </p>
         <button
           type="button"
           onClick={() => void refetch()}
           className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700"
         >
-          Try again
+          נסו שוב
         </button>
       </div>
     )

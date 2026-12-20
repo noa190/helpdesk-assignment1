@@ -13,9 +13,9 @@ const loginSchema = z.object({
   email: z
     .string()
     .trim()
-    .min(1, { error: 'Enter your email.' })
-    .pipe(z.email({ error: 'Enter a valid email address.' })),
-  password: z.string().min(1, { error: 'Enter your password.' }),
+    .min(1, { error: 'הזינו דוא״ל.' })
+    .pipe(z.email({ error: 'כתובת דוא״ל לא תקינה.' })),
+  password: z.string().min(1, { error: 'הזינו סיסמה.' }),
 })
 
 type LoginValues = z.output<typeof loginSchema>
@@ -57,14 +57,14 @@ export default function LoginPage() {
         setError('root.server', {
           message:
             error.status === 401
-              ? 'Incorrect email or password.'
-              : error.message || 'Sign-in failed. Please try again.',
+              ? 'דוא״ל או סיסמה שגויים.'
+              : error.message || 'הכניסה נכשלה. נסו שוב.',
         })
         return
       }
       navigate(target, { replace: true })
     } catch {
-      setError('root.server', { message: 'Could not reach the server. Is it running?' })
+      setError('root.server', { message: 'אין חיבור לשרת. ודאו שהשרת פועל.' })
     }
   }
 
@@ -75,7 +75,7 @@ export default function LoginPage() {
           <CardTitle>
             <h1 className="text-2xl font-bold text-primary">Helpdesk</h1>
           </CardTitle>
-          <CardDescription>Sign in to your account</CardDescription>
+          <CardDescription>כניסה לחשבון</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -87,10 +87,11 @@ export default function LoginPage() {
               )}
 
               <Field data-invalid={!!errors.email}>
-                <FieldLabel htmlFor="email">Email</FieldLabel>
+                <FieldLabel htmlFor="email">דוא״ל</FieldLabel>
                 <Input
                   id="email"
                   type="email"
+                  dir="ltr"
                   autoComplete="email"
                   aria-invalid={!!errors.email}
                   aria-describedby={errors.email ? 'email-error' : undefined}
@@ -100,10 +101,11 @@ export default function LoginPage() {
               </Field>
 
               <Field data-invalid={!!errors.password}>
-                <FieldLabel htmlFor="password">Password</FieldLabel>
+                <FieldLabel htmlFor="password">סיסמה</FieldLabel>
                 <Input
                   id="password"
                   type="password"
+                  dir="ltr"
                   autoComplete="current-password"
                   aria-invalid={!!errors.password}
                   aria-describedby={errors.password ? 'password-error' : undefined}
@@ -113,7 +115,7 @@ export default function LoginPage() {
               </Field>
 
               <Button type="submit" size="lg" disabled={isSubmitting}>
-                {isSubmitting ? 'Signing in…' : 'Sign in'}
+                {isSubmitting ? 'נכנס…' : 'כניסה'}
               </Button>
             </FieldGroup>
           </form>

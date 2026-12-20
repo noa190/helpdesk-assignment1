@@ -1,102 +1,191 @@
 # Helpdesk: AI-Powered Support Ticket System
 
-Assignment 1: project infrastructure (Phase 1 of `implementation-plan.md`).
 Mobile Application Development course, Dr. Paul Avrahami.
+Assignment 1 (tag `assignment-1`): project infrastructure. Assignment 2 (tag `assignment-2`): the full helpdesk.
 
 **Submitted by:** noa levi 214481194)_
 
-The planning documents are `project-scope.md`, `tech-stack.md` and `implementation-plan.md`.
+Incoming support emails become tickets. Agents handle them in a Hebrew (RTL) web app: dashboard,
+ticket list and detail, AI help (classify, summarize, suggest and polish a reply from a knowledge base),
+drafts that are approved before a separate worker sends them. Email and AI run in **mock mode**,
+labelled in the UI; data, permissions, drafts and the send queue are real.
+
+| Document | What it holds |
+| --- | --- |
+| `project-scope.md`, `tech-stack.md`, `implementation-plan.md`, `CLAUDE.md` | Scope, technologies, phased plan, agent guidance |
+| `docs/api-contract.md` | Every endpoint: input, output, status codes, who may call it |
+| `docs/permissions-audit.md` | Permissions review: findings, fixes, re-tests |
+| `docs/acceptance-report.md` | The 12 acceptance checks with real results and where the evidence is |
+| `docs/data-grid-evidence.md` | The four Data Grid evidences (steps, queries, record ids) |
+| `docs/claude-review.md` | Two documented reviews of the coding agent's output |
+| `docs/handoff.md` | Short handoff: recovery, backup/restore, deployment notes, open issues |
+| `docs/test-results/` | Raw output of the last automated runs (spec + JUnit) |
 
 ## Repository layout
 
 ```
 .
-├── client/                 React + TypeScript + Tailwind CSS + React Router (Vite)
-├── server/                 Node.js + Express + TypeScript + Prisma
-│   ├── prisma/schema.prisma
-│   ├── prisma/migrations/  SQL migrations (committed)
-│   └── src/
-│       ├── index.ts              Express app (GET /api/health, POST /api/db-check)
-│       ├── lib/prisma.ts         Shared Prisma Client
-│       ├── lib/db-roundtrip.ts   Writes and reads back a synthetic ticket
-│       └── scripts/db-check.ts   CLI version of the same check
+├── client/                 React 19 + TypeScript + Tailwind 4 + shadcn/ui + React Router (Vite), Hebrew RTL
+├── server/                 Node.js + Express 5 + TypeScript + Prisma 7 + Better Auth
+│   ├── prisma/             schema.prisma and all migrations (committed)
+│   ├── fixtures/emails/    inbound email fixtures (course-login-001, its reply, a spoofed reply)
+│   ├── fixtures/seed/      knowledge base (KB-LOGIN-01 ...) and the three practice tickets
+│   ├── src/app.ts          Express app (routes, auth, Origin check, errors)
+│   ├── src/index.ts        API server entry
+│   ├── src/worker/         outbox worker (separate process)
+│   ├── src/mail/           inbound ingestion + fixture adapter, mail provider (mock)
+│   ├── src/ai/             AIProvider interface, mock provider, validating AI service
+│   ├── src/services/       tickets, drafts, outbox, users, audit
+│   ├── src/scripts/        seed, ingest, test-db, db-check
+│   └── tests/              integration tests (node:test) against helpdesk_test
+├── e2e/                    Playwright browser test of the full flow (isolated services)
 ├── compose.yaml            PostgreSQL in Docker
-├── .env.example            Database container settings
-├── CLAUDE.md               Guidance for Claude Code
-└── docs/screenshots/       Screenshots for the submission
+└── docs/                   documents, screenshots, test results
 ```
 
 ## Requirements and versions
 
 | Tool | Version used |
 | --- | --- |
-| Node.js | 22 LTS or newer (tested with 22.23) |
-| npm | 10 or newer |
+| Node.js | 22 LTS or newer (tested with 26.13) |
+| npm | 10 or newer (tested with 12) |
 | Docker Desktop / Docker Engine with Compose v2 | tested with Docker 29 |
-| PostgreSQL (Docker image) | `postgres:18` (18.7) |
+| PostgreSQL (Docker image) | `postgres:18` |
 | Prisma / @prisma/client / @prisma/adapter-pg | 7.10.1 (pinned) |
-| Express | 5.3 |
+| Better Auth | 1.7.29 |
+| Express / Zod | 5.3 / 4.6 |
 | TypeScript | 7.0 |
 | React / React Router / Tailwind CSS / Vite | 19.3 / 8.5 / 4.3 / 8.4 |
+| Playwright | 1.66 (Chromium) |
+
+Node.js was kept (the course slides use Bun; switching was optional). The slide commands map as
+`bun run x` → `npm run x` and `bunx x` → `npx x`.
 
 ## Setup from a clean clone
 
-Run every command from the repository root unless noted.
+Run from the repository root unless noted. Commands are for PowerShell.
 
-```bash
-# 1. Environment files (then edit the password in both, it must be the same)
-cp .env.example .env
-cp server/.env.example server/.env
+```powershell
+# 1. Environment files. Set the same DB password in both, and choose local admin/agent passwords.
+Copy-Item .env.example .env
+Copy-Item server/.env.example server/.env
+Copy-Item server/.env.test.example server/.env.test   # test DB, test users, test ports
 
-# 2. Start PostgreSQL in Docker and wait until it is healthy
+# 2. PostgreSQL in Docker
 docker compose up -d --wait
 
-# 3. Server: install deps (also generates the Prisma Client) and apply the migration
+# 3. Server: deps (also generates the Prisma Client), migrations, seed
 cd server
 npm install
-npx prisma migrate deploy
-npm run db:check          # writes and reads a synthetic ticket
-npm run dev               # http://localhost:3000
-
-# 4. Client (in a second terminal)
-cd client
-npm install
-npm run dev               # http://localhost:5173
+npm run prisma:deploy     # applies all migrations, never resets data
+npm run db:seed           # admin + test agent from server/.env, knowledge base, 3 practice tickets
 ```
+
+Then run three processes, each in its own terminal:
+
+```powershell
+cd server; npm run dev       # API      http://localhost:3000
+cd server; npm run worker    # outbox worker (MAIL_MODE=mock)
+cd client; npm install; npm run dev   # client http://localhost:5173
+```
+
+`npm run db:seed` is idempotent: an existing user keeps its password and role, practice tickets are
+inserted only once, and later changes made in the app are not reset.
+
+### Environment variables (server/.env)
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection (database `helpdesk`) |
+| `PORT`, `BETTER_AUTH_URL` | API port and public URL (3000) |
+| `CLIENT_ORIGIN` | Allowed browser origin(s), comma-separated: CORS and the Origin/CSRF check |
+| `BETTER_AUTH_SECRET` | Session signing secret (32+ random characters) |
+| `ADMIN_*`, `AGENT_*` | Email, password, name of the seeded admin and test agent (local only) |
+| `MAIL_MODE`, `AI_MODE` | `mock` (the only implemented modes) |
+| `SUPPORT_EMAIL`, `MOCK_MAIL_LOG` | Sender address of replies; file where the mock provider records accepted emails |
+| `WORKER_POLL_MS`, `WORKER_STALE_MS`, `MAIL_TIMEOUT_MS`, `MAIL_RETRY_BASE_MS` | Worker tuning |
+| `AI_TIMEOUT_MS`, `AI_MAX_INPUT_CHARS` | AI timeout and input limit |
+
+Never commit `.env` files. The `.env.example` files hold placeholders only.
 
 ## Addresses
 
 | Part | URL |
 | --- | --- |
-| Client | http://localhost:5173 |
-| Client: database check page | http://localhost:5173/db-check |
-| Server health | http://localhost:3000/api/health |
-| Server database check | `POST http://localhost:3000/api/db-check` |
-| PostgreSQL | `localhost:5432`, database `helpdesk` |
+| Client | http://localhost:5173 (dashboard `/`, tickets `/tickets`, users `/users` and send failures `/outbox` for admins) |
+| API health | http://localhost:3000/api/health |
+| PostgreSQL | `localhost:5432`, databases `helpdesk` (development) and `helpdesk_test` (tests) |
+| Test services (only while tests run) | API http://localhost:3100, client http://localhost:5174 |
 
-## Database (Docker)
+## Ingesting email (fixtures)
 
-- Image: `postgres:18`, container `helpdesk-postgres`, port `5432` (change with `POSTGRES_PORT`).
-- Data is kept in the named volume `helpdesk-pgdata`, mounted at `/var/lib/postgresql`.
-- Connection string: `postgresql://postgres:<password>@localhost:5432/helpdesk?schema=public`
-  (user, password and database come from `.env`; the server reads `DATABASE_URL` from `server/.env`).
+The mandatory track has no real mail provider. `npm run mail:ingest` feeds JSON fixtures through the
+inbound adapter and ingestion service, exactly as a provider webhook would.
 
-```bash
-docker compose up -d --wait     # start
-docker compose down             # stop (data stays in the volume)
-docker compose down -v          # stop AND delete the data
-docker exec -it helpdesk-postgres psql -U postgres -d helpdesk   # psql shell
+```powershell
+cd server
+npm run mail:ingest -- fixtures/emails/course-login-001.json        # creates the practice ticket
+npm run mail:ingest -- fixtures/emails/course-login-001.json        # again: {"result":"duplicate"}
+npm run mail:ingest -- fixtures/emails/course-login-001-reply.json  # customer reply (threads, or opens a linked ticket if closed)
+npm run mail:ingest -- fixtures/emails/course-login-001-spoof.json  # different sender: never joins the thread
 ```
 
-## Prisma
+## The worker and recovery
 
-- Schema: `server/prisma/schema.prisma` (User, Session, Ticket, Message, KnowledgeArticle).
-- Migration: `server/prisma/migrations/20261129172644_init/migration.sql`.
-- Write/read check: `server/src/lib/db-roundtrip.ts` creates a synthetic `Ticket`
-  (`test.student@example.com`) and reads it back by id. Run it with `npm run db:check`
-  or from the client page **Database check**.
+`npm run worker` polls the `Outbox` table. For each due item it calls the mail provider
+(`MAIL_MODE=mock`: no network; it returns a Message-ID and appends one line to `server/var/mock-mail.log`).
 
-## Notifier (Claude Code desktop notifications)
+- **sent**: the provider confirmed. Only then are `Outbox.status` and `Message.status` `SENT`, and the
+  provider's Message-ID is stored on the message (used to thread customer replies).
+- **failed** (provider said no): retried with backoff up to 3 attempts, then `FAILED`.
+- **unknown** (exception or timeout): `UNKNOWN`, never resent automatically.
+- **crash**: an item left `SENDING` by a stopped worker becomes `UNKNOWN` when the worker starts again.
+
+Admins see `FAILED` and `UNKNOWN` items at `/outbox` and may resend one explicitly (with a warning for
+`UNKNOWN`, which may already have been delivered). Failure injection for demos: a recipient containing
+`+fail` or `+unknown`, or `MOCK_MAIL_BEHAVIOR=fail|unknown`.
+
+## Tests
+
+All tests use the separate database `helpdesk_test` and separate ports (API 3100, client 5174).
+`npm run test:db` refuses to touch any database whose name does not end in `_test`; it never resets
+`helpdesk`.
+
+```powershell
+cd server; npm test          # prepares helpdesk_test (migrations + seed), then the integration tests
+cd e2e; npm install; npx playwright install chromium   # first time only
+cd e2e; npm test             # prepares helpdesk_test again, starts API + worker + client on test ports, runs Playwright
+```
+
+- Integration tests: `server/tests/*.test.ts` (60 tests, grouped by acceptance check). JUnit report:
+  `reports/integration-junit.xml`.
+- Browser test: `e2e/tests/full-flow.spec.ts`. HTML report `reports/playwright-html` (`npm run report`),
+  JUnit `reports/playwright-junit.xml`, traces and screenshots of failures in `reports/playwright-artifacts`.
+- If a test port is already taken, Playwright stops with an error instead of testing another service.
+- Last results are copied to `docs/test-results/`; see `docs/acceptance-report.md`.
+
+## Data Grid
+
+Connect the IDE's Data Grid to PostgreSQL `localhost:5432`, user `postgres`, password from `.env`,
+database `helpdesk` (name the connection **DEV**) and, if needed, `helpdesk_test` (name it **TEST**).
+Steps and queries for the four evidences are in `docs/data-grid-evidence.md`.
+
+## Database backup and restore
+
+```powershell
+docker exec helpdesk-postgres pg_dump -U postgres -d helpdesk -Fc -f /tmp/helpdesk.dump
+docker cp helpdesk-postgres:/tmp/helpdesk.dump backups/helpdesk.dump
+# restore into a new, empty database:
+docker exec helpdesk-postgres createdb -U postgres helpdesk_restore
+docker cp backups/helpdesk.dump helpdesk-postgres:/tmp/helpdesk.dump
+docker exec helpdesk-postgres pg_restore -U postgres -d helpdesk_restore /tmp/helpdesk.dump
+```
+
+`backups/` is git-ignored. A backup was taken before the Assignment 2 migration.
+
+## Assignment 1 material
+
+### Notifier (Claude Code desktop notifications)
 
 - **Installation:** first tried the `claude-notifications-go` plugin (v1.51.5). On this Windows build its
   runtime installer fails ("The object manager encountered a reparse point"), so the plugin is disabled
@@ -105,39 +194,21 @@ docker exec -it helpdesk-postgres psql -U postgres -d helpdesk   # psql shell
 - **Connection to Claude Code:** two hooks in `~/.claude/settings.json`:
   `Stop` runs `powershell -NoProfile -ExecutionPolicy Bypass -File "C:/Users/HP/.claude/hooks/notify.ps1" Stop`,
   and `Notification` runs the same script with `Notification`.
-- **Event that produced the notification:** Claude Code finished a task (`Stop` hook), after the prompt "say hi".
-  A `Notification` event (Claude needs permission or input) shows a second kind of toast.
 - **Screenshot:** `docs/screenshots/notifier.png`
 
-## Pre-submission checks
+### Assignment 1 checks
 
-| # | Check | How it was tested | Result |
-| --- | --- | --- | --- |
-| 1 | Client and server run, client gets a reply from the server | Opened http://localhost:5173, the home page shows "Hello from the Helpdesk server" from `GET /api/health` | ✅ (screenshot `docs/screenshots/client-home.png`) |
-| 2 | Database runs in Docker, reachable from the server, keeps data after restart | `docker compose down` then `docker compose up -d --wait`, then `SELECT id, subject FROM "Ticket";` still returns the rows written before | ✅ (screenshot `docs/screenshots/db-persist.png`) |
-| 3 | Migration runs, Prisma writes and reads a sample record | `npx prisma migrate deploy` then `npm run db:check` prints `OK: write and read through Prisma succeeded.` | ✅ (screenshot `docs/screenshots/db-check.png`) |
-| 4 | Notifier installed and shows a notification after a documented event | Gave Claude Code the task "say hi"; when it finished, the `Stop` hook showed a Windows toast "Claude finished the task" | ✅ (screenshot `docs/screenshots/notifier.png`) |
-| 5 | Project can be set up from a clean clone with these instructions | Fresh `git clone`, then the steps in "Setup from a clean clone" | _TODO: confirm on your machine_ |
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Client and server run, client gets a reply from the server | ✅ `docs/screenshots/client-home.png` |
+| 2 | Database runs in Docker and keeps data after restart | ✅ `docs/screenshots/db-persist.png` |
+| 3 | Migration runs, Prisma writes and reads a sample record (`npm run db:check`) | ✅ `docs/screenshots/db-check.png` |
+| 4 | Notifier shows a notification after a documented event | ✅ `docs/screenshots/notifier.png` |
 
-## Reviewing the coding agent's work
+Since Assignment 2, `db:check` writes and reads its synthetic ticket inside a transaction that is
+rolled back, so it no longer adds rows (tickets are now real data with messages and history).
 
-**Suggestion:** Claude Code set `datasource.url` in `server/prisma.config.ts` to `env("DATABASE_URL")`,
-and added `"postinstall": "prisma generate"` to `server/package.json`.
+## Git tags
 
-**Problem found:** in a clean clone there is no `server/.env` yet, so `env()` throws
-`PrismaConfigEnvError: Cannot resolve environment variable: DATABASE_URL`. Because `prisma generate`
-runs on `postinstall`, `npm install` itself failed. This breaks pre-submission check 5.
-
-**Fix:** use `process.env.DATABASE_URL ?? ""` instead. `prisma generate` does not need a database,
-so installing now works without `.env`, while `prisma migrate` still fails with a clear message
-if `DATABASE_URL` is missing.
-
-**Why:** a fresh copy of the project must install before any secrets are configured, and the real
-`.env` file is (correctly) not committed to Git.
-
-## Known issues / not done yet
-
-- Authentication, user management, full ticket handling, AI features and email are planned for later phases.
-- The `POST /api/db-check` endpoint adds a new synthetic ticket every time it runs. It exists only
-  for this assignment and will be removed later.
-- Only the database runs in Docker. Dockerfiles for the client and server are planned for Phase 8.
+- `assignment-1`: annotated tag on commit `d18e60c7c5a27345b47b8e41cf13c25d04c9c5bc`.
+- `assignment-2`: created on the final Assignment 2 commit. The full commit ids are given in the submission form.

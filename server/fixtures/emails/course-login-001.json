@@ -1,0 +1,7 @@
+{
+  "messageId": "<course-login-001@customers.example>",
+  "from": { "email": "student.demo@customers.example", "name": "Student Demo" },
+  "to": "support@helpdesk.local",
+  "subject": "לא מצליחה להתחבר למערכת",
+  "text": "שלום,\nמאז אתמול אני לא מצליחה להתחבר. אני מקלידה את הסיסמה ומקבלת הודעת שגיאה.\nמה אפשר לעשות?\nתודה"
+}
