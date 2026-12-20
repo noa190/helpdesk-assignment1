@@ -3,7 +3,7 @@
 Mobile Application Development course, Dr. Paul Avrahami.
 Assignment 1 (tag `assignment-1`): project infrastructure. Assignment 2 (tag `assignment-2`): the full helpdesk.
 
-**Submitted by:** noa levi 214481194)_
+**Submitted by:** noa babay 214481194_
 
 Incoming support emails become tickets. Agents handle them in a Hebrew (RTL) web app: dashboard,
 ticket list and detail, AI help (classify, summarize, suggest and polish a reply from a knowledge base),
