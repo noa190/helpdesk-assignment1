@@ -7,8 +7,8 @@ cookies (hide the `Account.password` and `Session.token` columns, or crop them).
 Connection: PostgreSQL `localhost:5432`, user `postgres`, password from `.env`.
 Name the connections **DEV (helpdesk)** and **TEST (helpdesk_test)** so every screenshot shows the environment.
 
-Status: ⏳ to be captured by the student. Fill in the ids and attach the screenshots
-(`docs/screenshots/datagrid-1-before.png`, `...-after.png`, etc.).
+Status: captured on 2026-12-20 in DataGrip, connection to the DEV database `helpdesk`.
+The values in the "Actual" column were read back from the same database after the screenshots.
 
 ## 1. User, Account, Session, Verification
 
@@ -25,7 +25,9 @@ SELECT id, "userId", "expiresAt", "createdAt" FROM "Session" ORDER BY id DESC;  
 
 | Record ids | Expected | Actual |
 | --- | --- | --- |
-| User _, Account _, Session _ | session exists after sign-in, gone after sign-out | |
+| User 2, Account 2, Session 19 | session exists after sign-in, gone after sign-out | User 2 `agent@example.com` (AGENT), Account 2 `providerId = credential`. Sign-in added Session 19 (user 2, expires 2026-12-27). Sign-out screenshot: not taken yet. |
+
+Screenshots: [before sign-in](screenshots/datagrid-1a-session-before-login.png), [after sign-in](screenshots/datagrid-1b-session-after-login.png).
 
 ## 2. Ticket, Message, AuditEvent
 
@@ -42,7 +44,9 @@ SELECT id, "ticketId", action, "actorType", "actorId", details, "createdAt" FROM
 
 | Record ids | Expected | Actual |
 | --- | --- | --- |
-| Ticket _, Message _, AuditEvent _ / _ | as above | |
+| Ticket 8 (Message 4); Ticket 9 (Message 6) | as above | Ticket 8 created from the fixture with one INBOUND Message 4, then resolved and closed in the UI (version 4). Ticket 9 shown OPEN, then CLOSED after the status changes in the UI (version 3); each change wrote a STATUS_CHANGED AuditEvent. |
+
+Screenshots: [before](screenshots/datagrid-2a-ticket-before.png), [after](screenshots/datagrid-2b-ticket-after.png).
 
 ## 3. Uniqueness and the link to a previous ticket
 
@@ -59,7 +63,9 @@ SELECT id, status, "parentTicketId" FROM "Ticket" WHERE "customerEmail" = 'stude
 
 | Record ids | Expected | Actual |
 | --- | --- | --- |
-| Ticket _ (closed), Ticket _ (new) | count 1; new.parentTicketId = closed id | |
+| Ticket 8 (closed), Ticket 9 (new) | count 1; new.parentTicketId = closed id | Second ingest printed `duplicate`; count = 1 (Message 4 only). Ticket 9 has `parentTicketId = 8`. |
+
+Screenshots: [messages, no duplicate](screenshots/datagrid-3a-message-no-duplicate.png), [tickets after the reply](screenshots/datagrid-3b-ticket-followup.png).
 
 ## 4. Draft, Outbox and the outbound message
 
@@ -79,7 +85,9 @@ SELECT id, "ticketId", direction, status, "externalMessageId" FROM "Message" WHE
 
 | Record ids | Expected | Actual |
 | --- | --- | --- |
-| Draft _, Outbox _, Message _ | 0 → 1 outbox row; SENT + provider id after worker | |
+| Draft 2, Outbox 2, Message 7 (ticket 7) | 0 → 1 outbox row; SENT + provider id after worker | Draft 2 saved as DRAFT. Approval (worker stopped) created exactly one Outbox row 2 for Message 7 at 20:48:55 UTC. After the worker restarted: Outbox 2 SENT at 20:51:08 UTC (1 attempt), `providerMessageId = <mock-2.1@mock.helpdesk.local>`, Message 7 SENT with the same id. |
+
+Screenshots: [draft](screenshots/datagrid-4a-draft.png), [outbox while the worker is stopped](screenshots/datagrid-4b-outbox-pending.png), [outbox after the worker](screenshots/datagrid-4c-outbox-sent.png).
 
 Reference: the automated e2e run produced the same chain in TEST (ticket 4: inbound message 4,
 outbound message 5 `SENT` with `<mock-1.1@mock.helpdesk.local>`, follow-up ticket 5 with `parentTicketId` 4).
